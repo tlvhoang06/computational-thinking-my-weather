@@ -7,6 +7,7 @@ import folium
 import pandas as pd
 import plotly.express as px
 import streamlit as st
+from streamlit_js_eval import get_geolocation
 from streamlit_folium import st_folium
 
 import storage
@@ -133,8 +134,60 @@ def render_auth() -> None:
                     st.error(message)
 
 
+def browser_location_to_location(api_key: str, units: str, lang: str) -> Location | None:
+    if st.sidebar.button("Use my location (GPS)", type="primary", use_container_width=True):
+        st.session_state.request_gps = True
+
+    if not st.session_state.get("request_gps"):
+        gps_coords = st.session_state.get("gps_coords")
+        if gps_coords:
+            return gps_coords
+        return None
+
+    with st.sidebar:
+        location_payload = get_geolocation(component_key="myweather_browser_geolocation")
+    if not location_payload:
+        st.sidebar.info("Allow location access in your browser, then wait a moment.")
+        return st.session_state.get("gps_coords")
+
+    if "error" in location_payload:
+        error = location_payload["error"]
+        st.sidebar.error(f"GPS error: {error.get('message', 'Could not get your location.')}")
+        st.session_state.request_gps = False
+        return st.session_state.get("gps_coords")
+
+    coords = location_payload.get("coords", {})
+    lat = coords.get("latitude")
+    lon = coords.get("longitude")
+    if lat is None or lon is None:
+        st.sidebar.warning("GPS did not return usable coordinates.")
+        return st.session_state.get("gps_coords")
+
+    lat = float(lat)
+    lon = float(lon)
+    try:
+        matches = reverse_locations(api_key, lat, lon, units, lang)
+        gps_location = matches[0] if matches else Location("My Location", "", lat, lon)
+    except OpenWeatherError as exc:
+        st.sidebar.warning(f"GPS coordinates found, but reverse geocoding failed: {exc}")
+        gps_location = Location("My Location", "", lat, lon)
+
+    st.session_state.gps_coords = gps_location
+    st.session_state.request_gps = False
+    st.sidebar.success(f"Using GPS: {gps_location.label}")
+    return gps_location
+
+
 def resolve_location(api_key: str, units: str, lang: str) -> Location | None:
     st.sidebar.subheader("Location")
+    gps_location = browser_location_to_location(api_key, units, lang)
+    if gps_location:
+        if st.sidebar.button("Clear GPS location", type = "primary", use_container_width=True):
+            st.session_state.pop("gps_coords", None)
+            st.session_state.request_gps = False
+            st.rerun()
+        return gps_location
+
     mode = st.sidebar.radio(
         "Location source",
         ["Search by city", "Use Google Maps coordinates"],
@@ -144,7 +197,7 @@ def resolve_location(api_key: str, units: str, lang: str) -> Location | None:
     if mode == "Use Google Maps coordinates":
         lat = st.sidebar.number_input("Latitude", value=10.7769, format="%.6f")
         lon = st.sidebar.number_input("Longitude", value=106.7009, format="%.6f")
-        if st.sidebar.button("Find city from coordinates", use_container_width=True):
+        if st.sidebar.button("Find city from coordinates", type = "primary", use_container_width=True):
             try:
                 st.session_state.coordinate_matches = reverse_locations(api_key, lat, lon, units, lang)
             except OpenWeatherError as exc:

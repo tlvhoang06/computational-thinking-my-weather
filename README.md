@@ -27,6 +27,7 @@ streamlit run app.py
 ## Features
 
 - Resolve city name and ISO 3166-1 alpha-2 country code from coordinates.
+- Use browser GPS to load weather for your current location.
 - View current weather by city.
 - Show weather map layers for temperature, wind, clouds, and precipitation.
 - Display air quality data.
