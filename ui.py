@@ -54,6 +54,24 @@ def inject_css() -> None:
             color: #0f172a !important;
             fill: #0f172a !important;
         }
+        [data-testid="stSidebar"] [data-testid="stWidgetLabel"] svg,
+        [data-testid="stSidebar"] label svg,
+        [data-testid="stSidebar"] [data-testid="stTooltipHoverTarget"],
+        [data-testid="stSidebar"] [data-testid="stTooltipHoverTarget"] * {
+            color: #e0f2fe !important;
+            stroke: #e0f2fe !important;
+            -webkit-text-fill-color: #e0f2fe !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stWidgetLabel"] svg,
+        [data-testid="stSidebar"] label svg {
+            fill: none !important;
+            stroke-width: 1.8px !important;
+        }
+        [data-testid="stSidebar"] [data-testid="stWidgetLabel"] svg *,
+        [data-testid="stSidebar"] label svg * {
+            fill: none !important;
+            stroke: #e0f2fe !important;
+        }
         [data-testid="stSidebar"] [data-testid="stTabs"] button,
         [data-testid="stSidebar"] [data-testid="stTabs"] button *,
         [data-testid="stSidebar"] [data-testid="stTabs"] [role="tab"],
@@ -73,6 +91,22 @@ def inject_css() -> None:
             border-radius: 8px;
             padding: 16px 18px;
             box-shadow: 0 12px 30px rgba(15,23,42,.07);
+        }
+        [data-testid="stMetric"] [data-testid="stMetricValue"],
+        [data-testid="stMetric"] [data-testid="stMetricValue"] * {
+            font-size: clamp(1.55rem, 2.3vw, 2.4rem) !important;
+            line-height: 1.08 !important;
+            white-space: nowrap !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            max-width: none !important;
+        }
+        [data-testid="stMetric"] [data-testid="stMetricDelta"],
+        [data-testid="stMetric"] [data-testid="stMetricDelta"] * {
+            white-space: nowrap !important;
+            overflow: visible !important;
+            text-overflow: clip !important;
+            max-width: none !important;
         }
         .hero {
             padding: 28px 30px;

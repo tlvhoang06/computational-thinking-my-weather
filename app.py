@@ -63,7 +63,7 @@ def fmt_temp(value: float | int | None, units: str) -> str:
     if value is None:
         return "--"
     suffix = "C" if units == "metric" else "F"
-    return f"{round(value)} deg {suffix}"
+    return f"{round(value)} {suffix}"
 
 
 def fmt_speed(value: float | int | None, units: str) -> str:
@@ -127,7 +127,10 @@ def render_auth() -> None:
             password = st.text_input("Password", type="password", key="signup_password")
             if st.button("Create account", use_container_width=True):
                 ok, message = storage.create_user(username, password)
-                st.success(message) if ok else st.error(message)
+                if ok:
+                    st.success(message)
+                else:
+                    st.error(message)
 
 
 def resolve_location(api_key: str, units: str, lang: str) -> Location | None:
@@ -180,10 +183,11 @@ def render_current_weather(current: dict, units: str) -> None:
     weather = current.get("weather", [{}])[0]
     sunrise = datetime.fromtimestamp(current.get("sys", {}).get("sunrise", 0)).strftime("%H:%M")
     sunset = datetime.fromtimestamp(current.get("sys", {}).get("sunset", 0)).strftime("%H:%M")
+    weather_group = weather.get("main") or weather.get("description", "")
 
     section("Weather widgets")
     cols = st.columns(5)
-    cols[0].metric("Temperature", fmt_temp(main.get("temp"), units), weather.get("description", "").capitalize())
+    cols[0].metric("Temperature", fmt_temp(main.get("temp"), units), weather_group.capitalize())
     cols[1].metric("Feels like", fmt_temp(main.get("feels_like"), units))
     cols[2].metric("Humidity", f"{main.get('humidity', '--')}%")
     cols[3].metric("Wind", fmt_speed(wind.get("speed"), units), wind_direction(wind.get("deg")))
@@ -209,7 +213,7 @@ def render_air_quality(air: dict) -> None:
     )
     cols = st.columns(6)
     for col, key in zip(cols, ["co", "no2", "o3", "pm2_5", "pm10", "so2"]):
-        col.metric(key.upper().replace("_", "."), f"{components.get(key, 0):.2f} ug/m3")
+        col.metric(f"{key.upper().replace('_', '.')} (ug/m3)", f"{components.get(key, 0):.2f}")
 
 
 def render_map(client: OpenWeatherClient, location: Location) -> None:
@@ -313,7 +317,7 @@ def main() -> None:
             "OpenWeather API key",
             value=os.getenv("OPENWEATHER_API_KEY", ""),
             type="password",
-            help="Enter it here or set the OPENWEATHER_API_KEY environment variable.",
+            help="Create an API key at OpenWeather: https://home.openweathermap.org/users/sign_in",
         )
         units_label = st.radio("Units", ["Metric", "Imperial"], horizontal=True)
         units = "metric" if units_label == "Metric" else "imperial"
