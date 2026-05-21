@@ -38,13 +38,4 @@ streamlit run app.py
 - Change password and delete account with related favorite places.
 - Open a saved favorite place directly in the Dashboard.
 
-## Screenshots
 
-If app screenshots are available, place them in `docs/screenshots/` and reference them like this:
-
-```markdown
-![MyWeather Dashboard](docs/screenshots/dashboard.png)
-![MyWeather Profile](docs/screenshots/profile.png)
-```
-
-The notebook uses `../docs/screenshots/...` paths because it is stored inside the `notebooks/` folder.
