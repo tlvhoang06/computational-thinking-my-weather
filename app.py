@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import os
+import random
 from datetime import datetime
+from html import escape
+from textwrap import dedent
 
 import folium
 import pandas as pd
@@ -12,7 +15,7 @@ from streamlit_folium import st_folium
 
 import storage
 from services.openweather import Location, OpenWeatherClient, OpenWeatherError
-from ui import hero, inject_css, section
+from ui import inject_css, section
 
 
 WEATHER_LAYERS = {
@@ -30,10 +33,7 @@ AQI_LABELS = {
     5: ("Very Bad", "aqi-bad"),
 }
 
-LANGUAGE_CODES = {
-    "English": "en",
-    "Vietnamese": "vi",
-}
+LANGUAGE_CODES = {"English": "en", "Vietnamese": "vi"}
 
 
 st.set_page_config(
@@ -81,6 +81,11 @@ def wind_direction(degrees: float | int | None) -> str:
     return names[round(float(degrees) / 45) % 8]
 
 
+def weather_icon_url(weather: dict) -> str:
+    icon = weather.get("icon", "01d")
+    return f"https://openweathermap.org/img/wn/{icon}@2x.png"
+
+
 def forecast_frame(forecast: dict) -> pd.DataFrame:
     rows = []
     for item in forecast.get("list", []):
@@ -100,38 +105,106 @@ def forecast_frame(forecast: dict) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def render_auth() -> None:
-    with st.sidebar:
-        st.subheader("Account")
-        current_user = st.session_state.get("user")
-        if current_user:
-            st.success(f"Welcome, {current_user['username']}")
-            if st.button("Log out", use_container_width=True):
-                st.session_state.pop("user", None)
-                st.rerun()
-            return
+def render_metric_card(title: str, value: str, caption: str = "", icon_url: str | None = None) -> None:
+    icon_html = f'<img class="metric-icon-img" src="{escape(icon_url)}" alt="">' if icon_url else "<span></span>"
+    seed = sum(ord(ch) for ch in f"{title}-{value}-{caption}")
+    rng = random.Random(seed)
+    glow_x = rng.randint(-26, 82)
+    glow_y = rng.randint(-34, 86)
+    glow_size = rng.randint(88, 138)
+    glow_hue = rng.choice(["14,165,233", "45,212,191", "125,211,252", "59,130,246"])
+    style = (
+        f"--glow-x:{glow_x}%;--glow-y:{glow_y}%;--glow-size:{glow_size}px;"
+        f"--glow-color:rgba({glow_hue},.18);"
+    )
+    st.html(
+        dedent(
+            f"""
+        <div class="weather-card" style="{style}">
+            <div class="weather-card-top">
+                <span>{escape(title)}</span>
+                {icon_html}
+            </div>
+            <div class="weather-card-value">{escape(value)}</div>
+            <div class="weather-card-caption">{escape(caption)}</div>
+        </div>
+        """
+        )
+    )
 
-        tab_login, tab_signup = st.tabs(["Log in", "Sign up"])
-        with tab_login:
-            username = st.text_input("Username", key="login_user")
-            password = st.text_input("Password", type="password", key="login_password")
-            if st.button("Log in", use_container_width=True):
-                user = storage.authenticate(username, password)
-                if user:
-                    st.session_state.user = dict(user)
-                    st.rerun()
-                else:
-                    st.error("Invalid username or password.")
 
-        with tab_signup:
-            username = st.text_input("Username", key="signup_user")
-            password = st.text_input("Password", type="password", key="signup_password")
-            if st.button("Create account", use_container_width=True):
-                ok, message = storage.create_user(username, password)
-                if ok:
-                    st.success(message)
-                else:
-                    st.error(message)
+def render_weather_scene(current: dict, location: Location, units: str) -> None:
+    main = current.get("main", {})
+    wind = current.get("wind", {})
+    weather = current.get("weather", [{}])[0]
+    description = weather.get("description", "Weather").capitalize()
+    icon_url = weather_icon_url(weather)
+    st.html(
+        dedent(
+            f"""
+        <section class="weather-scene">
+            <div class="scene-copy">
+                <div class="scene-kicker">Live weather</div>
+                <h1>{escape(location.name)}</h1>
+                <p>{escape(description)} in {escape(location.country or "your selected location")}</p>
+                <div class="scene-meta">
+                    <span>{fmt_temp(main.get("feels_like"), units)} feels like</span>
+                    <span>{fmt_speed(wind.get("speed"), units)} wind</span>
+                    <span>{main.get("humidity", "--")}% humidity</span>
+                </div>
+            </div>
+            <div class="scene-weather">
+                <div class="sun-disc"></div>
+                <div class="cloud cloud-a"><span></span></div>
+                <div class="cloud cloud-b"><span></span></div>
+                <img class="scene-icon" src="{escape(icon_url)}" alt="">
+                <div class="scene-temp">{fmt_temp(main.get("temp"), units)}</div>
+            </div>
+        </section>
+        """
+        )
+    )
+
+
+def render_empty_dashboard() -> None:
+    st.html(
+        dedent(
+            """
+        <section class="weather-scene empty-scene">
+            <div class="scene-copy">
+                <div class="scene-kicker">MyWeather</div>
+                <h1>Ready for your forecast</h1>
+                <p>Add your OpenWeather API key, then search a city, use GPS, or pick a saved place.</p>
+                <div class="scene-meta">
+                    <span>Current weather</span>
+                    <span>Air quality</span>
+                    <span>5-day forecast</span>
+                </div>
+            </div>
+            <div class="scene-weather">
+                <div class="sun-disc"></div>
+                <div class="cloud cloud-a"><span></span></div>
+                <div class="cloud cloud-b"><span></span></div>
+                <div class="scene-temp">-- C</div>
+            </div>
+        </section>
+        <div class="empty-guide">
+            <div>
+                <strong>1. Enter API key</strong>
+                <span>Paste your OpenWeather key in the sidebar.</span>
+            </div>
+            <div>
+                <strong>2. Choose a place</strong>
+                <span>Search city, GPS, coordinates, or favorite place.</span>
+            </div>
+            <div>
+                <strong>3. Save it</strong>
+                <span>Keep useful places in your Profile page.</span>
+            </div>
+        </div>
+        """
+        )
+    )
 
 
 def browser_location_to_location(api_key: str, units: str, lang: str) -> Location | None:
@@ -139,10 +212,7 @@ def browser_location_to_location(api_key: str, units: str, lang: str) -> Locatio
         st.session_state.request_gps = True
 
     if not st.session_state.get("request_gps"):
-        gps_coords = st.session_state.get("gps_coords")
-        if gps_coords:
-            return gps_coords
-        return None
+        return st.session_state.get("gps_coords")
 
     with st.sidebar:
         location_payload = get_geolocation(component_key="myweather_browser_geolocation")
@@ -178,26 +248,52 @@ def browser_location_to_location(api_key: str, units: str, lang: str) -> Locatio
     return gps_location
 
 
+def favorite_to_location(favorite) -> Location:
+    return Location(
+        name=favorite["city"],
+        country=favorite["country"],
+        lat=float(favorite["lat"]),
+        lon=float(favorite["lon"]),
+    )
+
+
 def resolve_location(api_key: str, units: str, lang: str) -> Location | None:
     st.sidebar.subheader("Location")
     gps_location = browser_location_to_location(api_key, units, lang)
     if gps_location:
-        if st.sidebar.button("Clear GPS location", type = "primary", use_container_width=True):
+        if st.sidebar.button("Clear GPS location", use_container_width=True):
             st.session_state.pop("gps_coords", None)
             st.session_state.request_gps = False
             st.rerun()
         return gps_location
 
-    mode = st.sidebar.radio(
-        "Location source",
-        ["Search by city", "Use Google Maps coordinates"],
-        label_visibility="collapsed",
-    )
+    user = st.session_state.get("user")
+    favorites = storage.list_favorites(user["id"]) if user else []
+    sources = ["Search by city", "Use Google Maps coordinates"]
+    if favorites:
+        sources.insert(0, "Favorite place")
+
+    source_index = 0
+    if st.session_state.get("selected_favorite_id") and "Favorite place" in sources:
+        source_index = sources.index("Favorite place")
+    mode = st.sidebar.radio("Location source", sources, index=source_index, label_visibility="collapsed")
+
+    if mode == "Favorite place":
+        labels = [f"{item['city']}, {item['country']}" for item in favorites]
+        selected_favorite_id = st.session_state.pop("selected_favorite_id", None)
+        selected_index = 0
+        if selected_favorite_id:
+            for index, favorite in enumerate(favorites):
+                if favorite["id"] == selected_favorite_id:
+                    selected_index = index
+                    break
+        selected = st.sidebar.selectbox("Saved places", labels, index=selected_index)
+        return favorite_to_location(favorites[labels.index(selected)])
 
     if mode == "Use Google Maps coordinates":
         lat = st.sidebar.number_input("Latitude", value=10.7769, format="%.6f")
         lon = st.sidebar.number_input("Longitude", value=106.7009, format="%.6f")
-        if st.sidebar.button("Find city from coordinates", type = "primary", use_container_width=True):
+        if st.sidebar.button("Find city from coordinates", type="primary", use_container_width=True):
             try:
                 st.session_state.coordinate_matches = reverse_locations(api_key, lat, lon, units, lang)
             except OpenWeatherError as exc:
@@ -240,17 +336,26 @@ def render_current_weather(current: dict, units: str) -> None:
 
     section("Weather widgets")
     cols = st.columns(5)
-    cols[0].metric("Temperature", fmt_temp(main.get("temp"), units), weather_group.capitalize())
-    cols[1].metric("Feels like", fmt_temp(main.get("feels_like"), units))
-    cols[2].metric("Humidity", f"{main.get('humidity', '--')}%")
-    cols[3].metric("Wind", fmt_speed(wind.get("speed"), units), wind_direction(wind.get("deg")))
-    cols[4].metric("Clouds", f"{clouds.get('all', '--')}%")
+    with cols[0]:
+        render_metric_card("Temperature", fmt_temp(main.get("temp"), units), weather_group.capitalize())
+    with cols[1]:
+        render_metric_card("Feels like", fmt_temp(main.get("feels_like"), units), "Human-perceived temperature")
+    with cols[2]:
+        render_metric_card("Humidity", f"{main.get('humidity', '--')}%", "Relative humidity")
+    with cols[3]:
+        render_metric_card("Wind", fmt_speed(wind.get("speed"), units), wind_direction(wind.get("deg")))
+    with cols[4]:
+        render_metric_card("Clouds", f"{clouds.get('all', '--')}%", "Cloud coverage")
 
     cols = st.columns(4)
-    cols[0].metric("Pressure", f"{main.get('pressure', '--')} hPa")
-    cols[1].metric("Visibility", f"{current.get('visibility', 0) / 1000:.1f} km")
-    cols[2].metric("Sunrise", sunrise)
-    cols[3].metric("Sunset", sunset)
+    with cols[0]:
+        render_metric_card("Pressure", f"{main.get('pressure', '--')} hPa", "Sea-level estimate")
+    with cols[1]:
+        render_metric_card("Visibility", f"{current.get('visibility', 0) / 1000:.1f} km", "Horizontal visibility")
+    with cols[2]:
+        render_metric_card("Sunrise", sunrise, "Local time")
+    with cols[3]:
+        render_metric_card("Sunset", sunset, "Local time")
 
 
 def render_air_quality(air: dict) -> None:
@@ -260,13 +365,13 @@ def render_air_quality(air: dict) -> None:
     label, css_class = AQI_LABELS.get(aqi, ("Unknown", "aqi-fair"))
     components = item.get("components", {})
 
-    st.markdown(
-        f"AQI score: <span class='{css_class}'>{aqi or '--'} - {label}</span>",
-        unsafe_allow_html=True,
+    st.html(
+        f"<div class='aqi-strip'>AQI score: <span class='{css_class}'>{aqi or '--'} - {escape(label)}</span></div>"
     )
     cols = st.columns(6)
     for col, key in zip(cols, ["co", "no2", "o3", "pm2_5", "pm10", "so2"]):
-        col.metric(f"{key.upper().replace('_', '.')} (ug/m3)", f"{components.get(key, 0):.2f}")
+        with col:
+            render_metric_card(key.upper().replace("_", "."), f"{components.get(key, 0):.2f}", "ug/m3")
 
 
 def render_map(client: OpenWeatherClient, location: Location) -> None:
@@ -274,8 +379,9 @@ def render_map(client: OpenWeatherClient, location: Location) -> None:
     layer_names = st.multiselect(
         "Map layers",
         list(WEATHER_LAYERS.keys()),
-        default=["Temperature", "Wind", "Clouds"],
+        default=["Temperature", "Wind", "Clouds", "Precipitation"],
     )
+    st.caption("Precipitation appears as blue map patches when OpenWeather has rain/snow data for the area.")
 
     weather_map = folium.Map(location=[location.lat, location.lon], zoom_start=8, tiles="CartoDB positron")
     folium.Marker(
@@ -333,39 +439,190 @@ def render_forecast(forecast: dict, units: str) -> None:
         st.dataframe(df, use_container_width=True, hide_index=True)
 
 
-def render_favorites(location: Location) -> None:
+def render_save_current_city(location: Location) -> None:
     user = st.session_state.get("user")
-    section("Favorite cities")
     if not user:
-        st.info("Log in to save and manage your favorite cities.")
+        st.html(
+            """
+            <div class="save-place-bar">
+                <div>
+                    <strong>Want to keep this place?</strong>
+                    <span>Open Profile to log in, then save favorite places.</span>
+                </div>
+            </div>
+            """
+        )
         return
 
-    col_add, _ = st.columns([1, 3])
-    with col_add:
-        if st.button("Save current city", use_container_width=True):
+    col_info, col_action = st.columns([3, 1])
+    with col_info:
+        st.html(
+            f"""
+            <div class="save-place-bar">
+                <div>
+                    <strong>Save this weather place</strong>
+                    <span>{escape(location.label)} will be available from Dashboard and Profile.</span>
+                </div>
+            </div>
+            """
+        )
+    with col_action:
+        if st.button("Save current city", type="primary", use_container_width=True):
             storage.add_favorite(user["id"], location.name, location.country, location.lat, location.lon)
             st.success("City saved.")
 
-    favorites = storage.list_favorites(user["id"])
-    if not favorites:
-        st.caption("No favorite cities yet.")
+
+def render_dashboard(api_key: str, units: str, lang: str) -> None:
+    if not api_key.strip():
+        render_empty_dashboard()
+        st.info("Enter a valid OpenWeather API key in the sidebar to load live data.")
         return
 
-    for favorite in favorites:
-        cols = st.columns([3, 2, 1])
-        cols[0].write(f"**{favorite['city']}, {favorite['country']}**")
-        cols[1].caption(f"{favorite['lat']:.4f}, {favorite['lon']:.4f}")
-        if cols[2].button("Delete", key=f"delete_{favorite['id']}", use_container_width=True):
-            storage.delete_favorite(user["id"], favorite["id"])
-            st.rerun()
+    client = OpenWeatherClient(api_key, units, lang)
+    location = resolve_location(api_key, units, lang)
+    if not location:
+        render_empty_dashboard()
+        st.info("Choose a location from the sidebar to load weather data.")
+        return
+
+    st.session_state.selected_city = location.name
+    try:
+        current, forecast, air = get_weather_bundle(api_key, location.lat, location.lon, units, lang)
+    except OpenWeatherError as exc:
+        st.error(str(exc))
+        st.info("Enter a valid OpenWeather API key in the sidebar to load live data.")
+        st.stop()
+
+    render_weather_scene(current, location, units)
+    st.html(
+        dedent(
+            f"""
+        <div class="location-strip">
+            <strong>Current location:</strong> {escape(location.label)}
+            <span>ISO 3166-1 alpha-2: {escape(location.country or '--')}</span>
+            <span>Coordinates: {location.lat:.5f}, {location.lon:.5f}</span>
+        </div>
+        """
+        )
+    )
+    render_save_current_city(location)
+    render_current_weather(current, units)
+    render_air_quality(air)
+    render_map(client, location)
+    render_forecast(forecast, units)
 
 
-def main() -> None:
-    storage.init_db()
-    inject_css()
+def login_signup_panel() -> None:
+    tab_login, tab_signup = st.tabs(["Log in", "Sign up"])
+    with tab_login:
+        username = st.text_input("Username", key="login_user")
+        password = st.text_input("Password", type="password", key="login_password")
+        if st.button("Log in", type="primary", use_container_width=True):
+            user = storage.authenticate(username, password)
+            if user:
+                st.session_state.user = dict(user)
+                st.success("Logged in.")
+                st.rerun()
+            else:
+                st.error("Invalid username or password.")
 
+    with tab_signup:
+        username = st.text_input("Username", key="signup_user")
+        password = st.text_input("Password", type="password", key="signup_password")
+        if st.button("Create account", type="primary", use_container_width=True):
+            ok, message = storage.create_user(username, password)
+            if ok:
+                st.success(message)
+            else:
+                st.error(message)
+
+
+def render_profile() -> None:
+    st.html(
+        dedent(
+            """
+        <div class="profile-hero">
+            <h1>Profile</h1>
+            <p>Manage account access, password security, and saved weather places.</p>
+        </div>
+        """
+        )
+    )
+
+    user = st.session_state.get("user")
+    if not user:
+        section("Account access")
+        login_signup_panel()
+        return
+
+    section("Account")
+    col_user, col_out = st.columns([3, 1])
+    with col_user:
+        st.html(f"<div class='account-pill'>Signed in as <strong>{escape(user['username'])}</strong></div>")
+    if col_out.button("Log out", use_container_width=True):
+        st.session_state.pop("user", None)
+        st.rerun()
+
+    section("Change password")
+    with st.form("change_password_form"):
+        current_password = st.text_input("Current password", type="password")
+        new_password = st.text_input("New password", type="password")
+        confirm_password = st.text_input("Confirm new password", type="password")
+        submitted = st.form_submit_button("Update password", type="primary", use_container_width=True)
+        if submitted:
+            if new_password != confirm_password:
+                st.error("New passwords do not match.")
+            else:
+                ok, message = storage.change_password(user["id"], current_password, new_password)
+                if ok:
+                    st.success(message)
+                else:
+                    st.error(message)
+
+    section("Favorite places")
+    favorites = storage.list_favorites(user["id"])
+    if not favorites:
+        st.info("No favorite places yet. Save one from the Dashboard page.")
+    else:
+        for favorite in favorites:
+            cols = st.columns([3, 2, 1, 1])
+            cols[0].write(f"**{favorite['city']}, {favorite['country']}**")
+            cols[1].caption(f"{favorite['lat']:.4f}, {favorite['lon']:.4f}")
+            if cols[2].button("View", key=f"view_{favorite['id']}", use_container_width=True):
+                st.session_state.navigate_to = "Dashboard"
+                st.session_state.selected_favorite_id = favorite["id"]
+                st.rerun()
+            if cols[3].button("Delete", key=f"delete_{favorite['id']}", use_container_width=True):
+                storage.delete_favorite(user["id"], favorite["id"])
+                st.rerun()
+
+    section("Danger zone")
+    with st.form("delete_account_form"):
+        confirm = st.text_input("Type DELETE to remove your account and all favorite places")
+        submitted = st.form_submit_button("Delete account", use_container_width=True)
+        if submitted:
+            if confirm == "DELETE":
+                storage.delete_user(user["id"])
+                st.session_state.clear()
+                st.success("Account deleted.")
+                st.rerun()
+            else:
+                st.error("Confirmation text does not match.")
+
+
+def sidebar_settings() -> tuple[str, str, str, str]:
     with st.sidebar:
         st.title("MyWeather")
+        if "page_selector" not in st.session_state:
+            st.session_state.page_selector = "Dashboard"
+        if "navigate_to" in st.session_state:
+            st.session_state.page_selector = st.session_state.pop("navigate_to")
+        page = st.radio(
+            "Page",
+            ["Dashboard", "Profile"],
+            key="page_selector",
+        )
+        st.divider()
         api_key = st.text_input(
             "OpenWeather API key",
             value=os.getenv("OPENWEATHER_API_KEY", ""),
@@ -377,32 +634,24 @@ def main() -> None:
         language_label = st.selectbox("Weather description language", list(LANGUAGE_CODES), index=0)
         lang = LANGUAGE_CODES[language_label]
 
-    render_auth()
-    hero()
+        user = st.session_state.get("user")
+        st.divider()
+        if user:
+            st.html(f"<div class='sidebar-status signed'>Signed in<br><strong>{escape(user['username'])}</strong></div>")
+        else:
+            st.html("<div class='sidebar-status'>Not signed in</div>")
+    return page, api_key, units, lang
 
-    client = OpenWeatherClient(api_key, units, lang)
-    location = resolve_location(api_key, units, lang)
-    if not location:
-        st.stop()
 
-    st.session_state.selected_city = location.name
-    st.caption(
-        f"Current location: **{location.label}** | ISO 3166-1 alpha-2 country code: **{location.country}** | "
-        f"Coordinates: **{location.lat:.5f}, {location.lon:.5f}**"
-    )
+def main() -> None:
+    storage.init_db()
+    inject_css()
+    page, api_key, units, lang = sidebar_settings()
 
-    try:
-        current, forecast, air = get_weather_bundle(api_key, location.lat, location.lon, units, lang)
-    except OpenWeatherError as exc:
-        st.error(str(exc))
-        st.info("Enter a valid OpenWeather API key in the sidebar to load live data.")
-        st.stop()
-
-    render_current_weather(current, units)
-    render_air_quality(air)
-    render_map(client, location)
-    render_forecast(forecast, units)
-    render_favorites(location)
+    if page == "Profile":
+        render_profile()
+    else:
+        render_dashboard(api_key, units, lang)
 
 
 if __name__ == "__main__":

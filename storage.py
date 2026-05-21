@@ -100,3 +100,28 @@ def delete_favorite(user_id: int, favorite_id: int) -> None:
             "DELETE FROM favorite_cities WHERE user_id = ? AND id = ?",
             (user_id, favorite_id),
         )
+
+
+def change_password(user_id: int, current_password: str, new_password: str) -> tuple[bool, str]:
+    if len(new_password) < 4:
+        return False, "New password must have at least 4 characters."
+
+    with connect() as conn:
+        user = conn.execute(
+            "SELECT * FROM users WHERE id = ? AND password_hash = ?",
+            (user_id, hash_password(current_password)),
+        ).fetchone()
+        if not user:
+            return False, "Current password is incorrect."
+
+        conn.execute(
+            "UPDATE users SET password_hash = ? WHERE id = ?",
+            (hash_password(new_password), user_id),
+        )
+    return True, "Password updated."
+
+
+def delete_user(user_id: int) -> None:
+    with connect() as conn:
+        conn.execute("DELETE FROM favorite_cities WHERE user_id = ?", (user_id,))
+        conn.execute("DELETE FROM users WHERE id = ?", (user_id,))
